@@ -3128,6 +3128,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     };
     buildConfig.rpm = {
       fpm: [
+        // rpm leaves behind any directory the package does not own.
+        "--directories",
+        `/opt/${resolveDesktopProductName(version)}`,
         `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
         `${path.join(repoRoot, "LICENSE")}=/usr/share/licenses/t3code/LICENSE`,
       ],

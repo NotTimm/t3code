@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["fedora:44", "fedora:45", "opensuse/tumbleweed"]
+        image: ["fedora:44", "fedora:45", "almalinux:9", "opensuse/tumbleweed"]
     container:
       image: ${{ matrix.image }}
       options: --shm-size=1g
@@ -132,8 +132,9 @@ jobs:
           if grep 'not found' /tmp/ldd.txt; then exit 1; fi
           echo none
           echo "== files other users could overwrite, or not owned by root"
-          bad=$(rpm -qlv "$PKG" | awk '$1 !~ /^l/ && (substr($1,6,1)=="w" || substr($1,9,1)=="w" || $3!="root" || $4!="root")')
-          if [[ -n "$bad" ]]; then head -20 <<< "$bad"; exit 1; fi
+          rpm -q --qf '[%{FILEMODES:perms} %{FILEUSERNAME}:%{FILEGROUPNAME} %{FILENAMES}\n]' "$PKG" > /tmp/files.txt
+          test -s /tmp/files.txt
+          if grep -vE '^l' /tmp/files.txt | grep -vE '^.{5}[^w].{2}[^w][^ ]* root:root '; then exit 1; fi
           echo none
 
       # rpm replaces a package by running the old %postun after the new %post, as an upgrade does.
@@ -141,10 +142,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          rpm -U --replacepkgs "$RPM"
+          # Newer rpm refuses unsigned packages here; dnf and zypper accepted the file above.
+          rpm -U --replacepkgs --nosignature "$RPM"
           test -x "$(readlink -f /usr/bin/t3code)"
 
       - name: Install test tools
+        if: ${{ !cancelled() }}
         run: |
           if command -v dnf >/dev/null; then
             dnf -y install xorg-x11-server-Xvfb dbus-daemon tar gzip xz
@@ -152,11 +155,13 @@ jobs:
             zypper --non-interactive install xorg-x11-server-Xvfb dbus-1-daemon tar gzip xz
           fi
       - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
         with:
           node-version: "26.15.1"
 
       # The check passes --no-sandbox, so this does not prove Chromium's sandbox works.
       - name: Launch the installed app
+        if: ${{ !cancelled() }}
         timeout-minutes: 6
         run: |
           set -euo pipefail
@@ -176,7 +181,12 @@ jobs:
           rpm -e "$PKG"
           test ! -e /usr/bin/t3code
           test ! -L /usr/bin/t3code
-          if [[ -e "$app" ]]; then find "$app" | head -20; exit 1; fi
+          if [[ -e "$app" ]]; then
+            find "$app" > /tmp/left.txt
+            echo "left behind: $(wc -l < /tmp/left.txt) paths"
+            head -20 /tmp/left.txt
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
