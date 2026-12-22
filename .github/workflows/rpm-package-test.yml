@@ -1,7 +1,7 @@
 name: RPM package test
 
 # Fork-only trial: builds the desktop .rpm, then installs and launches it on RPM distros.
-# Publishes nothing beyond short-lived workflow artifacts.
+# Once the install tests pass, the .rpm replaces the one on this fork's rolling "t3-rpm" release.
 
 on:
   push:
@@ -55,6 +55,9 @@ jobs:
         with:
           toolchain: stable
           targets: x86_64-unknown-linux-gnu
+      # The build bakes in these public identifiers; without them the app hides T3 Connect.
+      - name: Enable T3 Connect
+        run: cp .env.example .env
       - name: Build rpm
         env:
           T3CODE_TELEMETRY_CHANNEL: dev
@@ -121,6 +124,7 @@ jobs:
           app=$(dirname "$exe")
           echo "installed at: $app"
           test -x "$exe"
+          grep -aqF relay.t3.codes "$app/resources/app.asar"
           test -f /usr/share/applications/t3code.desktop
           grep x-scheme-handler/t3code /usr/share/applications/t3code.desktop
           test -f /usr/share/metainfo/com.t3tools.t3code.metainfo.xml
@@ -199,3 +203,31 @@ jobs:
           path: rpm-test/launch-output
           if-no-files-found: ignore
           retention-days: 7
+
+  release:
+    name: Publish rpm
+    needs: [check, build, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: t3code-rpm-x64
+          path: rpm-test
+      # A prerelease stays out of "latest", which the desktop updater reads.
+      - name: Replace the rolling release
+        run: |
+          set -euo pipefail
+          version=$(basename rpm-test/*.rpm | sed -E 's/^T3-Code-(.*)-x86_64\.rpm$/\1/')
+          mv rpm-test/*.rpm T3-Code-x86_64.rpm
+          if gh release view t3-rpm >/dev/null 2>&1; then
+            gh release delete t3-rpm --yes --cleanup-tag
+          fi
+          gh release create t3-rpm T3-Code-x86_64.rpm --prerelease --target "$GITHUB_SHA" \
+            --title "T3 RPM ($version)" \
+            --notes "Unofficial, unsigned x86_64 RPM of T3 Code $version with T3 Connect enabled, built from $GITHUB_SHA."
