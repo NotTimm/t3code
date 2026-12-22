@@ -17,6 +17,14 @@ interface AfterPackContext {
   }>;
 }
 
+const LIBC_PACKAGES: Record<
+  string,
+  { readonly name: string; readonly atLeast: (version: string) => string } | undefined
+> = {
+  deb: { name: "libc6", atLeast: (version) => `libc6 (>= ${version})` },
+  rpm: { name: "glibc", atLeast: (version) => `glibc >= ${version}` },
+};
+
 // Electron's Linux zips can ship world-writable files (44.10.0 has 0777 binaries), and
 // electron-builder copies zip modes verbatim into the .deb and AppImage.
 export default async function afterPack(context: AfterPackContext): Promise<void> {
@@ -24,15 +32,16 @@ export default async function afterPack(context: AfterPackContext): Promise<void
   await removeSharedWriteAccess(context.appOutDir);
   const { minimum } = await scanGlibcNeeds(context.appOutDir);
   for (const target of context.targets) {
-    if (target.name !== "deb") continue;
+    const libc = LIBC_PACKAGES[target.name];
+    if (!libc) continue;
     if (!target.options || !Array.isArray(target.options.depends)) {
-      throw new Error("Linux deb target must configure its dependencies before afterPack");
+      throw new Error(`Linux ${target.name} target must configure its dependencies before afterPack`);
     }
     // FPM snapshots config when targets are created; update the target's resolved options.
     // Targets are shared across arches, so replace any entry an earlier arch added.
     target.options.depends = [
-      ...target.options.depends.filter((dependency) => !dependency.startsWith("libc6 ")),
-      `libc6 (>= ${minimum})`,
+      ...target.options.depends.filter((dependency) => !dependency.startsWith(`${libc.name} `)),
+      libc.atLeast(minimum),
     ];
   }
 }

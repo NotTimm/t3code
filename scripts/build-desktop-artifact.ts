@@ -366,6 +366,7 @@ export const LINUX_DESKTOP_BUILD_PREREQUISITES = [
     packages: ["libsecret-1-dev", "pkg-config"],
   },
   { id: "imagemagick", description: "ImageMagick", packages: ["imagemagick"] },
+  { id: "rpmbuild", description: "rpmbuild, for --target rpm", packages: ["rpm"] },
 ] as const;
 
 export class LinuxDesktopBuildPrerequisitesMissingError extends Schema.TaggedError<LinuxDesktopBuildPrerequisitesMissingError>()(
@@ -2032,6 +2033,7 @@ const rustTargetIsInstalled = Effect.fn("rustTargetIsInstalled")(function* (targ
 
 export const preflightLinuxDesktopBuild = Effect.fn("preflightLinuxDesktopBuild")(function* (
   arch: typeof BuildArch.Type = "x64",
+  target = "AppImage",
 ) {
   const reuseResourceMonitor = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR").pipe(
     Config.withDefault(false),
@@ -2058,6 +2060,10 @@ export const preflightLinuxDesktopBuild = Effect.fn("preflightLinuxDesktopBuild"
         desktopBuildProbeSucceeds(ChildProcess.make("magick", ["-version"]), "magick"),
         desktopBuildProbeSucceeds(ChildProcess.make("convert", ["-version"]), "convert"),
       ]).pipe(Effect.map(([magick, convert]) => magick || convert)),
+      rpmbuild:
+        target === "rpm"
+          ? desktopBuildProbeSucceeds(ChildProcess.make("rpmbuild", ["--version"]), "rpmbuild")
+          : Effect.succeed(true),
     },
     { concurrency: "unbounded" },
   );
@@ -3120,6 +3126,28 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         "xdg-utils",
       ],
     };
+    buildConfig.rpm = {
+      fpm: [
+        `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
+        `${path.join(repoRoot, "LICENSE")}=/usr/share/licenses/t3code/LICENSE`,
+      ],
+      // Fedora names first, openSUSE names as rich-dependency fallbacks.
+      depends: [
+        "(alsa-lib or libasound2)",
+        "at-spi2-core",
+        "gtk3",
+        "libnotify",
+        "(libsecret or libsecret-1-0)",
+        "(libuuid or libuuid1)",
+        "(libXScrnSaver or libXss1)",
+        "(libXtst or libXtst6)",
+        "(mesa-libgbm or libgbm1)",
+        "(nss or mozilla-nss)",
+        "xdg-utils",
+      ],
+      // The stock script deletes /usr/bin/t3code on every rpm upgrade.
+      afterRemove: path.join(repoRoot, "apps/desktop/resources/linux/rpm-after-remove.sh"),
+    };
   }
 
   if (platform === "win") {
@@ -3897,7 +3925,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const fs = yield* FileSystem.FileSystem;
   const hostPlatform = yield* HostProcess.Platform;
   if (hostPlatform === "linux" && options.platform === "linux") {
-    yield* preflightLinuxDesktopBuild(options.arch);
+    yield* preflightLinuxDesktopBuild(options.arch, options.target);
   }
   if (hostPlatform === "darwin" && options.platform === "mac") {
     yield* preflightMacDesktopBuild(options.arch);
