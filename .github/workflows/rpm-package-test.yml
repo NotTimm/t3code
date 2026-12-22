@@ -150,9 +150,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           if command -v dnf >/dev/null; then
-            dnf -y install xorg-x11-server-Xvfb dbus-daemon tar gzip xz
+            dnf -y install xorg-x11-server-Xvfb dbus-daemon tar gzip xz libatomic
           else
-            zypper --non-interactive install xorg-x11-server-Xvfb dbus-1-daemon tar gzip xz
+            zypper --non-interactive install xorg-x11-server-Xvfb dbus-1-daemon tar gzip xz libatomic1
+            # opensuse/tumbleweed sets no PATH in its image metadata; once actions/setup-node
+            # writes GITHUB_PATH, the runner drops the default container PATH unless we record it.
+            printf '%s\n' /bin /sbin /usr/bin /usr/sbin /usr/local/bin /usr/local/sbin >> "$GITHUB_PATH"
           fi
       - uses: actions/setup-node@v6
         if: ${{ !cancelled() }}
