@@ -315,6 +315,7 @@ export default function DiffPanel({
   const [baseRefQuery, setBaseRefQuery] = useState("");
   const [baseRefPickerOpen, setBaseRefPickerOpen] = useState(false);
   const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
+  const [foldersRequested, setFoldersRequested] = useState(false);
   // The open commit menu keeps the list it opened with, so rows do not move under the pointer.
   const [openCommitMenu, setOpenCommitMenu] = useState<ReviewBranchCommitsResult | null>(null);
 
@@ -401,12 +402,14 @@ export default function DiffPanel({
       : null,
   );
   const taskFolderData = useRetainedScopedValue(taskFolderScopeKey, taskFolderQuery.data, !visible);
+  // Listing walks the project on disk, so a project with no known repositories waits for a refresh.
+  const listsProjectFolders = tracksFolders || (foldersRequested && canReadFiles);
   const projectFoldersScopeKey =
-    tracksFolders && activeThread != null && threadWorktreePath === null
+    listsProjectFolders && activeThread != null && threadWorktreePath === null
       ? JSON.stringify([activeThread.environmentId, activeThread.projectId])
       : null;
   const projectFoldersQuery = useEnvironmentQuery(
-    visible && tracksFolders && activeThread != null && threadWorktreePath === null
+    visible && listsProjectFolders && activeThread != null && threadWorktreePath === null
       ? filesystemEnvironment.listFolders({
           environmentId: activeThread.environmentId,
           input: { projectId: activeThread.projectId },
@@ -763,6 +766,8 @@ export default function DiffPanel({
       });
     }
     refreshPreviewQuery();
+    setFoldersRequested(true);
+    projectFoldersQuery.refresh();
   };
 
   const threadFolderName = activeProject?.title ?? gt`Project folder`;
